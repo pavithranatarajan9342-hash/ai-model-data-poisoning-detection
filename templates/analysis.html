@@ -1,0 +1,100 @@
+{% extends "base.html" %}
+{% block title %}Analysis Engine{% endblock %}
+{% block page_heading %}Preprocessing &amp; Detection Engine{% endblock %}
+{% block page_subheading %}Configure preprocessing and run multi-technique anomaly detection{% endblock %}
+
+{% block content %}
+<div class="disclaimer-banner mb-4">
+  <i class="bi bi-shield-exclamation me-2"></i><strong>Scientific Notice:</strong> {{ SCIENTIFIC_DISCLAIMER }}
+</div>
+
+<div class="row g-4">
+  <div class="col-12 col-lg-7">
+    <div class="cyber-card p-4">
+      <div class="d-flex justify-content-between align-items-start flex-wrap gap-2 mb-3">
+        <div>
+          <h2 class="h6 fw-semibold text-white mb-1">Run Data Poisoning Detection Pipeline</h2>
+          <div class="small text-secondary-cyber">Target Dataset: <strong class="text-cyan">{{ dataset['original_name'] }}</strong> ({{ schema.row_count }} rows, {{ schema.col_count }} cols)</div>
+        </div>
+        <a href="{{ url_for('preview', dataset_id=dataset['id']) }}" class="btn btn-sm btn-outline-cyber">Preview Data</a>
+      </div>
+
+      <form method="post" action="{{ url_for('analysis', dataset_id=dataset['id']) }}" id="analysisForm">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+
+        <div class="mb-3">
+          <label class="form-label" for="datasetSwitch">Switch Dataset</label>
+          <select class="form-select" id="datasetSwitch" onchange="if(this.value) window.location.href=this.value;">
+            {% for d in datasets %}
+            <option value="{{ url_for('analysis', dataset_id=d['id']) }}" {% if d['id'] == dataset['id'] %}selected{% endif %}>
+              #{{ d['id'] }} — {{ d['original_name'] }} ({{ d['row_count'] }} rows)
+            </option>
+            {% endfor %}
+          </select>
+        </div>
+
+        <div class="mb-3">
+          <label class="form-label" for="target_column">Target / Label Column (Optional — Enables Label Inconsistency Analysis)</label>
+          <select class="form-select" id="target_column" name="target_column">
+            <option value="">None (Run Unsupervised Anomaly Detection Only)</option>
+            {% for col in schema.columns %}
+            <option value="{{ col.name }}" {% if col.name == (dataset['target_column'] or schema.suggested_target) %}selected{% endif %}>
+              {{ col.name }} ({{ col.type }}, {{ col.unique }} unique values)
+            </option>
+            {% endfor %}
+          </select>
+        </div>
+
+        <div class="mb-4">
+          <label class="form-label" for="missing_strategy">Missing Value Preprocessing Strategy</label>
+          <select class="form-select" id="missing_strategy" name="missing_strategy">
+            <option value="median_mode" selected>Impute with Median (numeric) / Mode (categorical) — Recommended</option>
+            <option value="zero_unknown">Fill with 0 (numeric) / "Unknown" (categorical)</option>
+            <option value="drop_missing">Drop rows containing missing values (if sufficient rows remain)</option>
+          </select>
+        </div>
+
+        <button type="submit" id="runScanBtn" class="btn btn-cyber w-100 py-2">
+          <i class="bi bi-cpu-fill me-2"></i>Execute Multi-Technique Detection Scan
+        </button>
+      </form>
+    </div>
+  </div>
+
+  <div class="col-12 col-lg-5">
+    <div class="cyber-card p-4">
+      <h2 class="h6 fw-semibold text-white mb-3"><i class="bi bi-layers text-cyan me-2"></i>Active Detection Modules (6 Techniques)</h2>
+      <ul class="list-unstyled d-flex flex-column gap-3 mb-0 small">
+        <li class="d-flex gap-2">
+          <span class="badge badge-detector align-self-start">1</span>
+          <div><strong class="text-white">Statistical Outliers</strong><div class="text-muted-cyber">Z-score (|z| &gt; 3.0) and IQR (1.5× spread) per numeric feature.</div></div>
+        </li>
+        <li class="d-flex gap-2">
+          <span class="badge badge-detector align-self-start">2</span>
+          <div><strong class="text-white">Isolation Forest</strong><div class="text-muted-cyber">Global multivariate tree-isolation anomaly scoring.</div></div>
+        </li>
+        <li class="d-flex gap-2">
+          <span class="badge badge-detector align-self-start">3</span>
+          <div><strong class="text-white">Local Outlier Factor (LOF)</strong><div class="text-muted-cyber">Local density deviation relative to nearest neighbors.</div></div>
+        </li>
+        <li class="d-flex gap-2">
+          <span class="badge badge-detector align-self-start">4</span>
+          <div><strong class="text-white">Label Inconsistency Analysis</strong><div class="text-muted-cyber">Conflicting duplicate labels, k-NN disagreement, class-conditional outliers.</div></div>
+        </li>
+        <li class="d-flex gap-2">
+          <span class="badge badge-detector align-self-start">5</span>
+          <div><strong class="text-white">Duplicate &amp; Unusual Records</strong><div class="text-muted-cyber">Exact duplicate bursts, rare categories (&lt;1%), invalid numeric entries.</div></div>
+        </li>
+        <li class="d-flex gap-2">
+          <span class="badge badge-detector align-self-start">6</span>
+          <div><strong class="text-white">Feature Distribution Analysis</strong><div class="text-muted-cyber">Skewness, kurtosis, heavy tails, zero-variance &amp; histogram profiling.</div></div>
+        </li>
+      </ul>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>showLoadingOnSubmit("analysisForm", "runScanBtn", "Running 6 Detection Algorithms...");</script>
+{% endblock %}

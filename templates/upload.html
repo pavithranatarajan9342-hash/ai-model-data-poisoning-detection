@@ -1,0 +1,90 @@
+{% extends "base.html" %}
+{% block title %}Upload Dataset{% endblock %}
+{% block page_heading %}Dataset Upload{% endblock %}
+{% block page_subheading %}Secure CSV ingestion with extension, size, and structure validation{% endblock %}
+
+{% block content %}
+<div class="row g-4">
+  <div class="col-12 col-lg-7">
+    <div class="cyber-card p-4">
+      <h2 class="h6 fw-semibold text-white mb-1"><i class="bi bi-cloud-arrow-up text-cyan me-2"></i>Upload Training Dataset (CSV)</h2>
+      <p class="small text-secondary-cyber mb-3">
+        Uploaded files are validated, stored under randomized filenames, parsed strictly as data (never executed), and ready for immediate anomaly detection.
+      </p>
+
+      <form method="post" action="{{ url_for('upload') }}" enctype="multipart/form-data" id="uploadForm">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <div id="csvDropzone" class="upload-dropzone mb-3">
+          <i class="bi bi-file-earmark-arrow-up display-4 text-cyan d-block mb-2"></i>
+          <div class="fw-semibold text-white mb-1">Drag &amp; drop your CSV file here</div>
+          <div class="small text-secondary-cyber mb-2">or click to browse from your computer</div>
+          <span class="badge badge-detector px-3 py-1">Allowed: .CSV only &bull; Max 10 MB &bull; Max 50,000 rows</span>
+          <input type="file" id="dataset_file" name="dataset_file" accept=".csv,text/csv" class="d-none" required>
+          <div id="selectedFileInfo" class="mt-3 small text-white d-none"></div>
+        </div>
+
+        <button type="submit" id="uploadBtn" class="btn btn-cyber w-100 py-2">
+          <i class="bi bi-shield-check me-2"></i>Validate &amp; Preview Dataset
+        </button>
+      </form>
+
+      <div class="mt-4 pt-3 border-top border-cyber">
+        <div class="small fw-semibold text-white mb-2">Security Validation Checks</div>
+        <div class="row g-2 small text-secondary-cyber">
+          <div class="col-sm-6"><i class="bi bi-check2-circle text-cyan me-1"></i>Extension whitelist (<code>.csv</code> only)</div>
+          <div class="col-sm-6"><i class="bi bi-check2-circle text-cyan me-1"></i><code>secure_filename</code> &amp; UUID storage</div>
+          <div class="col-sm-6"><i class="bi bi-check2-circle text-cyan me-1"></i>Encoding &amp; parser integrity check</div>
+          <div class="col-sm-6"><i class="bi bi-check2-circle text-cyan me-1"></i>10 MB file size cap &amp; CSRF guard</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="col-12 col-lg-5">
+    <div class="cyber-card p-4 mb-4">
+      <h2 class="h6 fw-semibold text-white mb-1"><i class="bi bi-flask text-cyan me-2"></i>Synthetic Test Datasets</h2>
+      <p class="small text-secondary-cyber mb-3">Quickly test and demonstrate the detection engine using the built-in safe synthetic datasets.</p>
+      <div class="d-flex flex-column gap-3">
+        {% for s in samples %}
+        <div class="p-3 rounded-3 border border-cyber bg-navy-soft">
+          <div class="d-flex justify-content-between align-items-start mb-1">
+            <div class="fw-semibold text-white small">{{ s.label }}</div>
+            <span class="badge {% if 'clean' in s.filename %}badge-risk-low{% else %}badge-risk-medium{% endif %}">{{ s.filename }}</span>
+          </div>
+          <p class="small text-muted-cyber mb-2">{{ s.description }} ({{ s.size | human_size }})</p>
+          <form method="post" action="{{ url_for('load_sample_dataset', filename=s.filename) }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <button type="submit" class="btn btn-sm btn-outline-cyber w-100">
+              <i class="bi bi-play-circle me-1"></i>Load &amp; Preview Sample
+            </button>
+          </form>
+        </div>
+        {% else %}
+        <div class="small text-muted-cyber">Sample datasets have not been generated yet.</div>
+        {% endfor %}
+      </div>
+    </div>
+
+    {% if recent_datasets %}
+    <div class="cyber-card p-4">
+      <h2 class="h6 fw-semibold text-white mb-3">Your Recent Uploads</h2>
+      <div class="list-group list-group-flush">
+        {% for ds in recent_datasets %}
+        <a href="{{ url_for('preview', dataset_id=ds['id']) }}" class="list-group-item list-group-item-action bg-transparent border-cyber text-white px-0 py-2 d-flex justify-content-between align-items-center">
+          <div class="text-truncate me-2">
+            <div class="small fw-medium text-truncate">{{ ds['original_name'] }}</div>
+            <div class="text-muted-cyber" style="font-size:0.74rem;">{{ ds['row_count'] }} rows &bull; {{ ds['col_count'] }} cols</div>
+          </div>
+          <span class="badge badge-detector">Preview</span>
+        </a>
+        {% endfor %}
+      </div>
+    </div>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>showLoadingOnSubmit("uploadForm", "uploadBtn", "Validating CSV...");</script>
+{% endblock %}

@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="en" data-bs-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}{{ APP_NAME }}{% endblock %} | {{ APP_NAME }}</title>
+  <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='images/logo.svg') }}">
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
+  <link href="{{ url_for('static', filename='css/style.css') }}" rel="stylesheet">
+  {% block extra_css %}{% endblock %}
+</head>
+<body>
+<div class="app-shell">
+  <div id="sidebarBackdrop" class="sidebar-backdrop"></div>
+  <aside id="sidebar" class="sidebar">
+    <a href="{{ url_for('dashboard') }}" class="sidebar-brand">
+      <img src="{{ url_for('static', filename='images/logo.svg') }}" alt="Shield Logo">
+      <div>
+        <div class="brand-title">AI Model Data Poisoning Detection</div>
+        <div class="brand-sub">Dataset Integrity Suite</div>
+      </div>
+    </a>
+
+    <nav class="sidebar-nav">
+      <div class="nav-section-label">Core Workflow</div>
+      <a class="sidebar-link {% if request.endpoint == 'dashboard' %}active{% endif %}" href="{{ url_for('dashboard') }}">
+        <i class="bi bi-speedometer2"></i><span>Dashboard</span>
+      </a>
+      <a class="sidebar-link {% if request.endpoint in ('upload', 'preview') %}active{% endif %}" href="{{ url_for('upload') }}">
+        <i class="bi bi-cloud-arrow-up"></i><span>Upload Dataset</span>
+      </a>
+      <a class="sidebar-link {% if request.endpoint in ('analysis', 'analysis_index') %}active{% endif %}" href="{{ url_for('analysis_index') }}">
+        <i class="bi bi-cpu"></i><span>Analysis Engine</span>
+      </a>
+      <a class="sidebar-link {% if request.endpoint in ('results', 'results_index') %}active{% endif %}" href="{{ url_for('results_index') }}">
+        <i class="bi bi-shield-exclamation"></i><span>Detection Results</span>
+      </a>
+      <a class="sidebar-link {% if request.endpoint in ('evaluation', 'evaluation_index') %}active{% endif %}" href="{{ url_for('evaluation_index') }}">
+        <i class="bi bi-graph-up-arrow"></i><span>ML Evaluation</span>
+      </a>
+
+      <div class="nav-section-label mt-3">Outputs &amp; System</div>
+      <a class="sidebar-link {% if request.endpoint == 'reports' %}active{% endif %}" href="{{ url_for('reports') }}">
+        <i class="bi bi-file-earmark-pdf"></i><span>Reports (PDF / CSV)</span>
+      </a>
+      {% if current_user and current_user['role'] == 'admin' %}
+      <a class="sidebar-link {% if request.endpoint == 'admin' %}active{% endif %}" href="{{ url_for('admin') }}">
+        <i class="bi bi-person-gear"></i><span>Admin Panel</span>
+      </a>
+      {% endif %}
+    </nav>
+
+    <div class="sidebar-footer">
+      {% if current_user %}
+      <div class="d-flex align-items-center justify-content-between mb-2">
+        <div class="text-truncate me-2">
+          <div class="small fw-semibold text-white text-truncate">{{ current_user['username'] }}</div>
+          <div class="small text-muted-cyber" style="font-size:0.72rem;">
+            <span class="badge {% if current_user['role'] == 'admin' %}badge-risk-medium{% else %}badge-detector{% endif %}">
+              {{ current_user['role']|upper }}
+            </span>
+          </div>
+        </div>
+        <form method="post" action="{{ url_for('logout') }}">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+          <button type="submit" class="btn btn-sm btn-outline-cyber" title="Sign Out">
+            <i class="bi bi-box-arrow-right"></i>
+          </button>
+        </form>
+      </div>
+      {% endif %}
+    </div>
+  </aside>
+
+  <div class="main-area">
+    <header class="topbar">
+      <div class="d-flex align-items-center gap-3">
+        <button id="sidebarToggle" class="btn btn-sm btn-outline-cyber d-lg-none" type="button" aria-label="Toggle Menu">
+          <i class="bi bi-list fs-5"></i>
+        </button>
+        <div>
+          <h1 class="h6 mb-0 fw-semibold text-white">{% block page_heading %}{{ APP_NAME }}{% endblock %}</h1>
+          <div class="small text-muted-cyber d-none d-sm-block">{% block page_subheading %}Real-time training dataset integrity monitoring{% endblock %}</div>
+        </div>
+      </div>
+      <div class="d-flex align-items-center gap-2">
+        <span class="badge rounded-pill border border-cyber bg-navy-soft text-cyan px-3 py-2 d-none d-md-inline-flex align-items-center gap-1">
+          <i class="bi bi-shield-check"></i> Engine Online
+        </span>
+        <a href="{{ url_for('upload') }}" class="btn btn-sm btn-cyber">
+          <i class="bi bi-plus-lg me-1"></i>New Scan
+        </a>
+      </div>
+    </header>
+
+    <main class="content-wrap">
+      {% with messages = get_flashed_messages(with_categories=true) %}
+        {% if messages %}
+          {% for category, msg in messages %}
+            <div class="alert alert-{{ category }} alert-dismissible fade show py-2 px-3 small mb-3" role="alert">
+              <i class="bi {% if category == 'success' %}bi-check-circle{% elif category == 'danger' %}bi-exclamation-octagon{% elif category == 'warning' %}bi-exclamation-triangle{% else %}bi-info-circle{% endif %} me-2"></i>
+              {{ msg }}
+              <button type="button" class="btn-close btn-close-white py-2" data-bs-dismiss="alert" aria-label="Close"></button>
+            </div>
+          {% endfor %}
+        {% endif %}
+      {% endwith %}
+
+      {% block content %}{% endblock %}
+    </main>
+
+    <footer class="app-footer d-flex flex-wrap justify-content-between align-items-center gap-2">
+      <span>&copy; {{ APP_NAME }}</span>
+      <span class="small"><i class="bi bi-info-circle text-cyan me-1"></i>Anomaly detection flags suspicious patterns and cannot independently prove malicious poisoning.</span>
+    </footer>
+  </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+<script src="{{ url_for('static', filename='js/app.js') }}"></script>
+{% block extra_js %}{% endblock %}
+</body>
+</html>

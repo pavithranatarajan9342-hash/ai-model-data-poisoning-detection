@@ -1,0 +1,310 @@
+{% extends "base.html" %}
+{% block title %}Detection Results #{{ analysis['id'] }}{% endblock %}
+{% block page_heading %}Detection Results — Analysis #{{ analysis['id'] }}{% endblock %}
+{% block page_subheading %}{{ analysis['original_name'] }} &bull; Multi-technique suspiciousness breakdown &amp; human review{% endblock %}
+
+{% block content %}
+<div class="disclaimer-banner mb-4">
+  <i class="bi bi-info-circle me-2"></i><strong>Important:</strong> {{ SCIENTIFIC_DISCLAIMER }}
+  Flagged records are <strong>never automatically deleted</strong>; use the review checkboxes below to approve or keep records for ML evaluation.
+</div>
+
+<!-- Switcher & Actions -->
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+  <div class="d-flex align-items-center gap-2">
+    <select class="form-select form-select-sm" style="min-width:240px;" onchange="if(this.value) window.location.href=this.value;">
+      {% for a in all_analyses %}
+      <option value="{{ url_for('results', analysis_id=a['id']) }}" {% if a['id'] == analysis['id'] %}selected{% endif %}>
+        #{{ a['id'] }} — {{ a['original_name'] }} ({{ a['risk_level'] }})
+      </option>
+      {% endfor %}
+    </select>
+  </div>
+  <div class="d-flex flex-wrap gap-2">
+    <a href="{{ url_for('evaluation', analysis_id=analysis['id']) }}" class="btn btn-sm btn-cyber">
+      <i class="bi bi-graph-up-arrow me-1"></i>ML Evaluation
+    </a>
+    <form method="post" action="{{ url_for('generate_report', analysis_id=analysis['id'], report_type='pdf') }}" class="d-inline">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <button type="submit" class="btn btn-sm btn-outline-cyber"><i class="bi bi-file-earmark-pdf me-1"></i>PDF Report</button>
+    </form>
+    <form method="post" action="{{ url_for('generate_report', analysis_id=analysis['id'], report_type='csv') }}" class="d-inline">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <button type="submit" class="btn btn-sm btn-outline-cyber"><i class="bi bi-filetype-csv me-1"></i>CSV Export</button>
+    </form>
+  </div>
+</div>
+
+<!-- Summary KPIs -->
+<div class="row g-3 mb-4">
+  <div class="col-6 col-xl-3">
+    <div class="cyber-card kpi-card h-100">
+      <div class="kpi-label">Total Records</div>
+      <div class="kpi-value">{{ "{:,}".format(analysis['total_records']) }}</div>
+      <div class="small text-secondary-cyber">{{ "{:,}".format(analysis['normal_records']) }} normal records</div>
+    </div>
+  </div>
+  <div class="col-6 col-xl-3">
+    <div class="cyber-card kpi-card {% if analysis['suspicious_pct'] >= 15 %}risk-high{% elif analysis['suspicious_pct'] >= 5 %}risk-med{% else %}risk-low{% endif %} h-100">
+      <div class="kpi-label">Suspicious Records</div>
+      <div class="kpi-value">{{ "{:,}".format(analysis['suspicious_records']) }}</div>
+      <div class="small text-secondary-cyber">{{ analysis['suspicious_pct'] }}% of dataset</div>
+    </div>
+  </div>
+  <div class="col-6 col-xl-3">
+    <div class="cyber-card kpi-card {% if analysis['risk_level'] == 'High Risk' %}risk-high{% elif analysis['risk_level'] == 'Medium Risk' %}risk-med{% else %}risk-low{% endif %} h-100">
+      <div class="kpi-label">Risk Classification</div>
+      <div class="mt-2">
+        {% set rcls = 'badge-risk-low' if analysis['risk_level'] == 'Low Risk' else ('badge-risk-medium' if analysis['risk_level'] == 'Medium Risk' else 'badge-risk-high') %}
+        <span class="badge {{ rcls }} fs-6 px-3 py-2">{{ analysis['risk_level'] }}</span>
+      </div>
+      <div class="small text-muted-cyber mt-2">Avg score: {{ analysis['overall_score'] }} / 100</div>
+    </div>
+  </div>
+  <div class="col-6 col-xl-3">
+    <div class="cyber-card kpi-card h-100">
+      <div class="kpi-label">Review Progress</div>
+      <div class="kpi-value">{{ decision_counts.approved_exclude }}</div>
+      <div class="small text-secondary-cyber">approved exclude &bull; {{ decision_counts.keep }} keep &bull; {{ decision_counts.pending }} pending</div>
+    </div>
+  </div>
+</div>
+
+<!-- Charts -->
+<div class="row g-3 mb-4">
+  <div class="col-12 col-lg-5">
+    <div class="cyber-card p-3 p-md-4 h-100">
+      <h2 class="h6 fw-semibold text-white mb-1">Suspiciousness Score Distribution</h2>
+      <div class="small text-muted-cyber mb-3">All records bucketed by fused 0–100 score</div>
+      <div class="chart-box-sm"><canvas id="scoreHistChart"></canvas></div>
+    </div>
+  </div>
+  <div class="col-12 col-lg-7">
+    <div class="cyber-card p-3 p-md-4 h-100">
+      <h2 class="h6 fw-semibold text-white mb-1">Detectors Triggered</h2>
+      <div class="small text-muted-cyber mb-3">Individual technique flags (conflicting label duplicates: {{ summary.label_conflicts }})</div>
+      <div class="chart-box-sm"><canvas id="detHitsChart"></canvas></div>
+    </div>
+  </div>
+</div>
+
+<!-- Feature Distribution Diagnostics -->
+{% if distribution.warnings or distribution.numeric %}
+<div class="cyber-card p-3 p-md-4 mb-4">
+  <h2 class="h6 fw-semibold text-white mb-2"><i class="bi bi-bar-chart-steps text-cyan me-2"></i>Feature Distribution Analysis</h2>
+  {% if distribution.warnings %}
+  <div class="mb-3">
+    {% for w in distribution.warnings %}
+    <div class="small text-warning mb-1"><i class="bi bi-exclamation-diamond me-1"></i>{{ w }}</div>
+    {% endfor %}
+  </div>
+  {% endif %}
+  <div class="table-responsive">
+    <table class="table table-cyber table-sm">
+      <thead>
+        <tr>
+          <th>Feature</th>
+          <th>Min / Max</th>
+          <th>Mean / Median</th>
+          <th>Std Dev</th>
+          <th>Skewness</th>
+          <th>IQR Outliers</th>
+          <th>Status</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for f in distribution.numeric %}
+        <tr>
+          <td class="fw-semibold text-white">{{ f.column }}</td>
+          <td class="small">{{ f.min }} / {{ f.max }}</td>
+          <td class="small">{{ f.mean }} / {{ f.median }}</td>
+          <td class="small">{{ f.std }}</td>
+          <td class="small">{{ f.skewness }}</td>
+          <td class="small">{{ f.iqr_outlier_pct }}%</td>
+          <td>
+            <span class="badge {% if f.status == 'Normal' %}badge-risk-low{% elif f.status == 'Highly Skewed' %}badge-risk-high{% else %}badge-risk-medium{% endif %}">{{ f.status }}</span>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endif %}
+
+<!-- Filter Bar -->
+<div class="cyber-card p-3 mb-3">
+  <form method="get" action="{{ url_for('results', analysis_id=analysis['id']) }}" class="row g-2 align-items-end">
+    <div class="col-12 col-md-4">
+      <label class="form-label small mb-1">Search Reason / Row / Value</label>
+      <input type="text" name="search" class="form-control form-control-sm" value="{{ filters.search }}" placeholder="e.g. Z-score, conflicting, duplicate...">
+    </div>
+    <div class="col-6 col-md-2">
+      <label class="form-label small mb-1">Severity</label>
+      <select name="severity" class="form-select form-select-sm">
+        <option value="">All</option>
+        {% for sev in ['Critical', 'High', 'Medium', 'Low'] %}
+        <option value="{{ sev }}" {% if filters.severity == sev %}selected{% endif %}>{{ sev }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="col-6 col-md-2">
+      <label class="form-label small mb-1">Decision</label>
+      <select name="decision" class="form-select form-select-sm">
+        <option value="">All</option>
+        <option value="pending" {% if filters.decision == 'pending' %}selected{% endif %}>Pending</option>
+        <option value="approved_exclude" {% if filters.decision == 'approved_exclude' %}selected{% endif %}>Approved Exclude</option>
+        <option value="keep" {% if filters.decision == 'keep' %}selected{% endif %}>Keep</option>
+      </select>
+    </div>
+    <div class="col-6 col-md-2">
+      <label class="form-label small mb-1">Detector</label>
+      <select name="detector" class="form-select form-select-sm">
+        <option value="">All</option>
+        {% for dname in ['Statistical', 'Isolation Forest', 'LOF', 'Label Analysis', 'Duplicate/Unusual'] %}
+        <option value="{{ dname }}" {% if filters.detector == dname %}selected{% endif %}>{{ dname }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="col-6 col-md-2 d-flex gap-1">
+      <button type="submit" class="btn btn-sm btn-cyber flex-grow-1">Filter</button>
+      <a href="{{ url_for('results', analysis_id=analysis['id']) }}" class="btn btn-sm btn-outline-cyber">Reset</a>
+    </div>
+  </form>
+</div>
+
+<!-- Flagged Records Table with Human-in-the-Loop Review -->
+<form method="post" action="{{ url_for('review_flagged', analysis_id=analysis['id']) }}">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <div class="cyber-card overflow-hidden">
+    <div class="p-3 border-bottom border-cyber d-flex flex-wrap justify-content-between align-items-center gap-2">
+      <h2 class="h6 fw-semibold text-white mb-0">Suspicious Records ({{ flagged|length }} shown)</h2>
+      <div class="d-flex flex-wrap gap-2">
+        <button type="submit" name="action" value="approve_selected" class="btn btn-sm btn-outline-danger">Exclude Selected</button>
+        <button type="submit" name="action" value="keep_selected" class="btn btn-sm btn-outline-success">Keep Selected</button>
+        <button type="submit" name="action" value="approve_high" class="btn btn-sm btn-outline-warning">Approve High/Critical</button>
+        <button type="submit" name="action" value="approve_all" class="btn btn-sm btn-outline-cyber">Approve All Flagged</button>
+        <button type="submit" name="action" value="reset_all" class="btn btn-sm btn-outline-secondary">Reset</button>
+      </div>
+    </div>
+
+    <div class="table-responsive">
+      <table class="table table-cyber align-middle">
+        <thead>
+          <tr>
+            <th style="width:36px;"><input class="form-check-input" type="checkbox" id="selectAllRecords"></th>
+            <th>Row</th>
+            <th>Score</th>
+            <th>Severity</th>
+            <th>Triggered Detectors</th>
+            <th>Human-Readable Explanation</th>
+            <th>Review</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for r in flagged %}
+          <tr>
+            <td><input class="form-check-input record-checkbox" type="checkbox" name="record_ids" value="{{ r.id }}"></td>
+            <td class="text-cyan fw-semibold">#{{ r.row_index }}</td>
+            <td>
+              <div class="fw-semibold text-white small mb-1">{{ r.suspicious_score }}</div>
+              <div class="score-bar">
+                {% set bar_col = '#ef4444' if r.suspicious_score >= 65 else ('#f59e0b' if r.suspicious_score >= 45 else '#22d3ee') %}
+                <div class="score-bar-fill" style="width:{{ r.suspicious_score }}%; background:{{ bar_col }};"></div>
+              </div>
+            </td>
+            <td>
+              {% set scls = 'badge-risk-critical' if r.severity == 'Critical' else ('badge-risk-high' if r.severity == 'High' else ('badge-risk-medium' if r.severity == 'Medium' else 'badge-risk-low')) %}
+              <span class="badge {{ scls }}">{{ r.severity }}</span>
+            </td>
+            <td>
+              <div class="d-flex flex-wrap gap-1">
+                {% for d in r.detectors %}
+                <span class="badge badge-detector">{{ d }}</span>
+                {% endfor %}
+              </div>
+            </td>
+            <td class="small text-secondary-cyber" style="max-width:460px;">
+              <div>{{ r.reasons_text }}</div>
+              <details class="mt-1">
+                <summary class="text-cyan" style="cursor:pointer; font-size:0.74rem;">Inspect raw record values</summary>
+                <div class="p-2 mt-1 rounded bg-navy-soft border border-cyber" style="font-size:0.72rem; word-break:break-all;">
+                  {% for k, v in r.record.items() %}
+                  <span class="me-2"><strong class="text-white">{{ k }}:</strong> {{ v }}</span>
+                  {% endfor %}
+                </div>
+              </details>
+            </td>
+            <td>
+              {% if r.user_decision == 'approved_exclude' %}
+                <span class="badge badge-risk-high">Approved Exclude</span>
+              {% elif r.user_decision == 'keep' %}
+                <span class="badge badge-risk-low">Keep</span>
+              {% else %}
+                <span class="badge badge-risk-medium">Pending</span>
+              {% endif %}
+            </td>
+          </tr>
+          {% else %}
+          <tr>
+            <td colspan="7" class="text-center py-4 text-muted-cyber">
+              No suspicious records match the current filters.
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</form>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+const summaryData = {{ summary | tojson }};
+
+if (document.getElementById("scoreHistChart")) {
+  new Chart(document.getElementById("scoreHistChart"), {
+    type: "bar",
+    data: {
+      labels: summaryData.score_histogram.labels,
+      datasets: [{
+        label: "Records",
+        data: summaryData.score_histogram.counts,
+        backgroundColor: ["#10b981", "#22d3ee", "#f59e0b", "#f97316", "#ef4444"],
+        borderRadius: 6
+      }]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: { legend: { display: false } },
+      scales: { y: { beginAtZero: true, ticks: { precision: 0 } } }
+    }
+  });
+}
+
+if (document.getElementById("detHitsChart")) {
+  const hits = summaryData.detector_hits || {};
+  new Chart(document.getElementById("detHitsChart"), {
+    type: "bar",
+    data: {
+      labels: ["Statistical", "Isolation Forest", "LOF", "Label Analysis", "Duplicate/Unusual"],
+      datasets: [{
+        label: "Records Flagged",
+        data: [hits.statistical || 0, hits.isolation_forest || 0, hits.lof || 0, hits.label_inconsistency || 0, hits.duplicate_unusual || 0],
+        backgroundColor: ["#22d3ee", "#3b82f6", "#6366f1", "#f59e0b", "#14b8a6"],
+        borderRadius: 6
+      }]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      indexAxis: "y",
+      plugins: { legend: { display: false } },
+      scales: { x: { beginAtZero: true, ticks: { precision: 0 } } }
+    }
+  });
+}
+</script>
+{% endblock %}

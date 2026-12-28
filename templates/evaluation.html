@@ -1,0 +1,234 @@
+{% extends "base.html" %}
+{% block title %}ML Model Evaluation{% endblock %}
+{% block page_heading %}Machine Learning Model Evaluation{% endblock %}
+{% block page_subheading %}Leakage-free Before vs. After Filtering comparison on an untouched holdout test set{% endblock %}
+
+{% block content %}
+<div class="disclaimer-banner mb-4">
+  <i class="bi bi-shield-check me-2"></i><strong>Zero Data Leakage Protocol:</strong>
+  The dataset is split into train and holdout test sets <em>before</em> preprocessing, scaling, or filtering. User-approved exclusions are removed <strong>only</strong> from the training split — both models are scored on the exact same untouched test set.
+</div>
+
+<div class="row g-4 mb-4">
+  <div class="col-12 col-lg-5">
+    <div class="cyber-card p-4 h-100">
+      <h2 class="h6 fw-semibold text-white mb-2">Configure Evaluation</h2>
+      <div class="small text-secondary-cyber mb-3">
+        Analysis: <strong class="text-cyan">#{{ analysis['id'] }} — {{ analysis['original_name'] }}</strong><br>
+        Human-reviewed exclusions ready: <strong class="text-white">{{ approved_count }}</strong> of {{ flagged_count }} flagged records.
+        {% if approved_count == 0 and flagged_count > 0 %}
+        <div class="mt-2">
+          <a href="{{ url_for('results', analysis_id=analysis['id']) }}" class="small text-warning">
+            <i class="bi bi-arrow-right-circle me-1"></i>Review &amp; approve flagged records on Detection Results first to measure filtering impact.
+          </a>
+        </div>
+        {% endif %}
+      </div>
+
+      <form method="post" action="{{ url_for('evaluation', analysis_id=analysis['id']) }}" id="evalForm">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <div class="mb-3">
+          <label class="form-label" for="evalSwitch">Switch Analysis</label>
+          <select class="form-select form-select-sm" id="evalSwitch" onchange="if(this.value) window.location.href=this.value;">
+            {% for a in all_analyses %}
+            <option value="{{ url_for('evaluation', analysis_id=a['id']) }}" {% if a['id'] == analysis['id'] %}selected{% endif %}>
+              #{{ a['id'] }} — {{ a['original_name'] }} ({{ a['approved_exclude_count'] }} approved excl.)
+            </option>
+            {% endfor %}
+          </select>
+        </div>
+
+        <div class="mb-3">
+          <label class="form-label" for="target_column">Target Column</label>
+          <select class="form-select" id="target_column" name="target_column" required>
+            {% for col in all_columns %}
+            <option value="{{ col }}" {% if col == analysis['target_column'] %}selected{% endif %}>{{ col }}</option>
+            {% endfor %}
+          </select>
+        </div>
+
+        <div class="mb-3">
+          <label class="form-label" for="model_name">Baseline Classifier</label>
+          <select class="form-select" id="model_name" name="model_name">
+            <option value="random_forest">Random Forest Classifier (150 trees)</option>
+            <option value="logistic_regression">Logistic Regression (Scaled Pipeline)</option>
+          </select>
+        </div>
+
+        <div class="mb-4">
+          <label class="form-label" for="test_size">Holdout Test Split</label>
+          <select class="form-select" id="test_size" name="test_size">
+            <option value="0.2">20% Test / 80% Train</option>
+            <option value="0.25" selected>25% Test / 75% Train</option>
+            <option value="0.3">30% Test / 70% Train</option>
+          </select>
+        </div>
+
+        <button type="submit" id="evalBtn" class="btn btn-cyber w-100 py-2">
+          <i class="bi bi-play-fill me-1"></i>Train &amp; Compare Baseline vs. Filtered
+        </button>
+      </form>
+    </div>
+  </div>
+
+  <div class="col-12 col-lg-7">
+    <div class="cyber-card p-4 h-100">
+      <h2 class="h6 fw-semibold text-white mb-1">Performance Comparison Chart</h2>
+      {% if eval_data %}
+      <div class="small text-muted-cyber mb-3">
+        {{ eval_data.model_name }} &bull; Train: {{ eval_data.train_count }} (excl. {{ eval_data.excluded_count }}) &bull; Untouched Test: {{ eval_data.test_count }}
+      </div>
+      <div class="chart-box"><canvas id="evalCompareChart"></canvas></div>
+      {% else %}
+      <div class="text-center py-5 text-muted-cyber">
+        <i class="bi bi-graph-up fs-1 d-block mb-2 text-cyan"></i>
+        Run an evaluation to compare Accuracy, Precision, Recall, and F1-score before and after filtering approved suspicious records.
+      </div>
+      {% endif %}
+    </div>
+  </div>
+</div>
+
+{% if eval_data %}
+<!-- Metrics Table -->
+<div class="cyber-card overflow-hidden mb-4">
+  <div class="p-3 border-bottom border-cyber">
+    <h2 class="h6 fw-semibold text-white mb-0">Before vs. After Filtering Metrics (%)</h2>
+  </div>
+  <div class="table-responsive">
+    <table class="table table-cyber align-middle">
+      <thead>
+        <tr>
+          <th>Metric</th>
+          <th>Baseline (Unfiltered Train)</th>
+          <th>Filtered (Approved Exclusions Removed)</th>
+          <th>Delta (Δ)</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for label, key in [('Accuracy', 'accuracy'), ('Precision', 'precision'), ('Recall', 'recall'), ('F1-Score', 'f1_score')] %}
+          {% set bv = eval_data.baseline[key] %}
+          {% set fv = eval_data.filtered[key] %}
+          {% set delta = (fv - bv) | round(2) %}
+        <tr>
+          <td class="fw-semibold text-white">{{ label }}</td>
+          <td>{{ "%.2f"|format(bv) }}%</td>
+          <td class="fw-semibold text-cyan">{{ "%.2f"|format(fv) }}%</td>
+          <td>
+            {% if delta > 0 %}
+            <span class="badge badge-risk-low">+{{ "%.2f"|format(delta) }}%</span>
+            {% elif delta < 0 %}
+            <span class="badge badge-risk-high">{{ "%.2f"|format(delta) }}%</span>
+            {% else %}
+            <span class="badge badge-detector">0.00%</span>
+            {% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<!-- Confusion Matrices -->
+<div class="row g-4">
+  <div class="col-12 col-md-6">
+    <div class="cyber-card p-4">
+      <h2 class="h6 fw-semibold text-white mb-3">Baseline Confusion Matrix</h2>
+      <div class="table-responsive">
+        <table class="table table-cyber text-center align-middle mb-0">
+          <thead>
+            <tr>
+              <th>Actual \ Pred</th>
+              {% for lbl in eval_data.labels %}<th>{{ lbl }}</th>{% endfor %}
+            </tr>
+          </thead>
+          <tbody>
+            {% for row in eval_data.baseline_cm %}
+              {% set r_idx = loop.index0 %}
+            <tr>
+              <th class="text-cyan">{{ eval_data.labels[r_idx] }}</th>
+              {% for cell in row %}
+              <td>
+                <div class="cm-cell" style="background: {% if loop.index0 == r_idx %}rgba(6,182,212,0.18){% else %}rgba(239,68,68,0.12){% endif %};">
+                  {{ cell }}
+                </div>
+              </td>
+              {% endfor %}
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <div class="col-12 col-md-6">
+    <div class="cyber-card p-4">
+      <h2 class="h6 fw-semibold text-white mb-3">Filtered Confusion Matrix</h2>
+      <div class="table-responsive">
+        <table class="table table-cyber text-center align-middle mb-0">
+          <thead>
+            <tr>
+              <th>Actual \ Pred</th>
+              {% for lbl in eval_data.labels %}<th>{{ lbl }}</th>{% endfor %}
+            </tr>
+          </thead>
+          <tbody>
+            {% for row in eval_data.filtered_cm %}
+              {% set r_idx = loop.index0 %}
+            <tr>
+              <th class="text-cyan">{{ eval_data.labels[r_idx] }}</th>
+              {% for cell in row %}
+              <td>
+                <div class="cm-cell" style="background: {% if loop.index0 == r_idx %}rgba(16,185,129,0.2){% else %}rgba(239,68,68,0.12){% endif %};">
+                  {{ cell }}
+                </div>
+              </td>
+              {% endfor %}
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+{% endif %}
+{% endblock %}
+
+{% block extra_js %}
+<script>
+showLoadingOnSubmit("evalForm", "evalBtn", "Training & Evaluating...");
+{% if eval_data %}
+const bM = {{ eval_data.baseline | tojson }};
+const fM = {{ eval_data.filtered | tojson }};
+new Chart(document.getElementById("evalCompareChart"), {
+  type: "bar",
+  data: {
+    labels: ["Accuracy", "Precision", "Recall", "F1-Score"],
+    datasets: [
+      {
+        label: "Baseline (Before)",
+        data: [bM.accuracy, bM.precision, bM.recall, bM.f1_score],
+        backgroundColor: "#3b82f6",
+        borderRadius: 6
+      },
+      {
+        label: "Filtered (After)",
+        data: [fM.accuracy, fM.precision, fM.recall, fM.f1_score],
+        backgroundColor: "#22d3ee",
+        borderRadius: 6
+      }
+    ]
+  },
+  options: {
+    responsive: true,
+    maintainAspectRatio: false,
+    scales: { y: { beginAtZero: true, max: 100 } },
+    plugins: { legend: { position: "bottom" } }
+  }
+});
+{% endif %}
+</script>
+{% endblock %}

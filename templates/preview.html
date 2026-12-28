@@ -1,0 +1,132 @@
+{% extends "base.html" %}
+{% block title %}Preview Dataset{% endblock %}
+{% block page_heading %}Dataset Preview — {{ dataset['original_name'] }}{% endblock %}
+{% block page_subheading %}Inspect schema, missing values, duplicates, and data type quality before scanning{% endblock %}
+
+{% block content %}
+<div class="row g-3 mb-4">
+  <div class="col-6 col-xl-3">
+    <div class="cyber-card kpi-card h-100">
+      <div class="kpi-label">Total Rows</div>
+      <div class="kpi-value">{{ "{:,}".format(schema.row_count) }}</div>
+      <div class="small text-muted-cyber">{{ dataset['file_size'] | human_size }}</div>
+    </div>
+  </div>
+  <div class="col-6 col-xl-3">
+    <div class="cyber-card kpi-card h-100">
+      <div class="kpi-label">Columns</div>
+      <div class="kpi-value">{{ schema.col_count }}</div>
+      <div class="small text-secondary-cyber">{{ schema.numeric_columns|length }} numeric &bull; {{ schema.categorical_columns|length }} cat.</div>
+    </div>
+  </div>
+  <div class="col-6 col-xl-3">
+    <div class="cyber-card kpi-card {% if schema.missing_count > 0 %}risk-med{% else %}risk-low{% endif %} h-100">
+      <div class="kpi-label">Missing Cells</div>
+      <div class="kpi-value">{{ schema.missing_count }}</div>
+      <div class="small text-secondary-cyber">{{ schema.missing_pct }}% of total cells</div>
+    </div>
+  </div>
+  <div class="col-6 col-xl-3">
+    <div class="cyber-card kpi-card {% if schema.duplicate_count > 0 %}risk-med{% else %}risk-low{% endif %} h-100">
+      <div class="kpi-label">Duplicate Rows</div>
+      <div class="kpi-value">{{ schema.duplicate_count }}</div>
+      <div class="small text-secondary-cyber">{{ schema.duplicate_pct }}% exact duplicates</div>
+    </div>
+  </div>
+</div>
+
+{% if schema.type_issues %}
+<div class="alert alert-warning mb-4">
+  <div class="fw-semibold mb-1"><i class="bi bi-exclamation-triangle me-2"></i>Data Type Quality Issues Detected</div>
+  <ul class="small mb-0 ps-3">
+    {% for issue in schema.type_issues %}
+    <li><strong>{{ issue.column }}</strong>: {{ issue.issue }} ({{ issue.invalid_count }} cell(s){% if issue.samples %}, e.g., <code>{{ issue.samples | join(', ') }}</code>{% endif %})</li>
+    {% endfor %}
+  </ul>
+</div>
+{% endif %}
+
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+  <div class="small text-secondary-cyber">
+    Suggested target column: <span class="badge badge-detector">{{ schema.suggested_target or 'None detected' }}</span>
+  </div>
+  <div class="d-flex gap-2">
+    <a href="{{ url_for('upload') }}" class="btn btn-sm btn-outline-cyber"><i class="bi bi-arrow-left me-1"></i>Back</a>
+    <a href="{{ url_for('analysis', dataset_id=dataset['id']) }}" class="btn btn-sm btn-cyber">
+      <i class="bi bi-cpu me-1"></i>Proceed to Analysis Engine
+    </a>
+  </div>
+</div>
+
+<!-- Column Schema Summary -->
+<div class="cyber-card overflow-hidden mb-4">
+  <div class="p-3 border-bottom border-cyber">
+    <h2 class="h6 fw-semibold text-white mb-0">Column Profile &amp; Summary</h2>
+  </div>
+  <div class="table-responsive">
+    <table class="table table-cyber">
+      <thead>
+        <tr>
+          <th>Column</th>
+          <th>Detected Type</th>
+          <th>Missing</th>
+          <th>Unique</th>
+          <th>Range / Top Values</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for col in schema.columns %}
+        <tr>
+          <td class="fw-semibold text-white">{{ col.name }}</td>
+          <td>
+            <span class="badge {% if col.type == 'numeric' %}badge-detector{% else %}badge-risk-medium{% endif %}">{{ col.type|capitalize }}</span>
+          </td>
+          <td>{{ col.missing }} <span class="small text-muted-cyber">({{ col.missing_pct }}%)</span></td>
+          <td>{{ col.unique }}</td>
+          <td class="small text-secondary-cyber">
+            {% if col.type == 'numeric' and col.mean is defined %}
+              min: {{ col.min }} &bull; max: {{ col.max }} &bull; mean: {{ col.mean }} &bull; std: {{ col.std }}
+            {% elif col.top_values is defined %}
+              {% for k, v in col.top_values.items() %}
+                <span class="badge bg-navy-soft border border-cyber me-1">{{ k }}: {{ v }}</span>
+              {% endfor %}
+            {% else %}
+              &mdash;
+            {% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<!-- Sample Rows Table -->
+<div class="cyber-card overflow-hidden">
+  <div class="p-3 border-bottom border-cyber">
+    <h2 class="h6 fw-semibold text-white mb-0">Dataset Records Preview (First {{ preview_rows|length }} Rows)</h2>
+  </div>
+  <div class="table-responsive">
+    <table class="table table-cyber table-sm">
+      <thead>
+        <tr>
+          <th>#</th>
+          {% for col in columns %}
+          <th>{{ col }}</th>
+          {% endfor %}
+        </tr>
+      </thead>
+      <tbody>
+        {% for r in preview_rows %}
+        <tr>
+          <td class="text-muted-cyber">{{ loop.index0 }}</td>
+          {% for col in columns %}
+          <td class="{% if r[col] == 'NaN' %}text-warning fw-semibold{% endif %}">{{ r[col] }}</td>
+          {% endfor %}
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

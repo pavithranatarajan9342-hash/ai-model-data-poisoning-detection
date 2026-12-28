@@ -1,0 +1,165 @@
+{% extends "base.html" %}
+{% block title %}Admin Dashboard{% endblock %}
+{% block page_heading %}Administrator Control Panel{% endblock %}
+{% block page_subheading %}Manage users, uploaded datasets, analysis history, and system telemetry{% endblock %}
+
+{% block content %}
+<div class="row g-3 mb-4">
+  <div class="col-6 col-xl-3">
+    <div class="cyber-card kpi-card h-100">
+      <div class="kpi-label">Registered Users</div>
+      <div class="kpi-value">{{ stats.total_users }}</div>
+    </div>
+  </div>
+  <div class="col-6 col-xl-3">
+    <div class="cyber-card kpi-card h-100">
+      <div class="kpi-label">Total Datasets</div>
+      <div class="kpi-value">{{ stats.total_datasets }}</div>
+    </div>
+  </div>
+  <div class="col-6 col-xl-3">
+    <div class="cyber-card kpi-card h-100">
+      <div class="kpi-label">Total Analyses</div>
+      <div class="kpi-value">{{ stats.total_analyses }}</div>
+    </div>
+  </div>
+  <div class="col-6 col-xl-3">
+    <div class="cyber-card kpi-card risk-med h-100">
+      <div class="kpi-label">Flagged Records</div>
+      <div class="kpi-value">{{ "{:,}".format(stats.suspicious_records) }}</div>
+    </div>
+  </div>
+</div>
+
+<!-- User Management -->
+<div class="cyber-card overflow-hidden mb-4">
+  <div class="p-3 border-bottom border-cyber">
+    <h2 class="h6 fw-semibold text-white mb-0"><i class="bi bi-people text-cyan me-2"></i>User Accounts Management</h2>
+  </div>
+  <div class="table-responsive">
+    <table class="table table-cyber align-middle">
+      <thead>
+        <tr>
+          <th>ID</th>
+          <th>Username</th>
+          <th>Email</th>
+          <th>Role</th>
+          <th>Status</th>
+          <th>Datasets / Scans</th>
+          <th>Last Login</th>
+          <th class="text-end">Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for u in users %}
+        <tr>
+          <td class="text-cyan">#{{ u['id'] }}</td>
+          <td class="fw-semibold text-white">{{ u['username'] }}</td>
+          <td class="small">{{ u['email'] }}</td>
+          <td><span class="badge {% if u['role'] == 'admin' %}badge-risk-medium{% else %}badge-detector{% endif %}">{{ u['role']|upper }}</span></td>
+          <td>
+            <span class="badge {% if u['is_active'] %}badge-risk-low{% else %}badge-risk-high{% endif %}">
+              {{ 'Active' if u['is_active'] else 'Disabled' }}
+            </span>
+          </td>
+          <td class="small">{{ u['dataset_count'] }} / {{ u['analysis_count'] }}</td>
+          <td class="small text-secondary-cyber">{{ u['last_login'] or 'Never' }}</td>
+          <td class="text-end text-nowrap">
+            {% if u['id'] != current_user['id'] %}
+            <form method="post" action="{{ url_for('admin_change_role', user_id=u['id']) }}" class="d-inline">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+              <button type="submit" class="btn btn-sm btn-outline-cyber me-1">Toggle Role</button>
+            </form>
+            <form method="post" action="{{ url_for('admin_toggle_user', user_id=u['id']) }}" class="d-inline">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+              <button type="submit" class="btn btn-sm {% if u['is_active'] %}btn-outline-danger{% else %}btn-outline-success{% endif %}">
+                {{ 'Deactivate' if u['is_active'] else 'Activate' }}
+              </button>
+            </form>
+            {% else %}
+            <span class="small text-muted-cyber">Current Admin</span>
+            {% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<!-- Datasets Management -->
+<div class="cyber-card overflow-hidden mb-4">
+  <div class="p-3 border-bottom border-cyber">
+    <h2 class="h6 fw-semibold text-white mb-0"><i class="bi bi-database text-cyan me-2"></i>All Uploaded Datasets</h2>
+  </div>
+  <div class="table-responsive">
+    <table class="table table-cyber align-middle">
+      <thead>
+        <tr>
+          <th>ID</th>
+          <th>Filename</th>
+          <th>Owner</th>
+          <th>Shape</th>
+          <th>Size</th>
+          <th>Analyses</th>
+          <th>Uploaded (UTC)</th>
+          <th class="text-end">Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for d in datasets %}
+        <tr>
+          <td class="text-cyan">#{{ d['id'] }}</td>
+          <td class="text-white fw-medium">{{ d['original_name'] }}</td>
+          <td class="small">{{ d['owner_username'] }}</td>
+          <td class="small">{{ d['row_count'] }} × {{ d['col_count'] }}</td>
+          <td class="small">{{ d['file_size'] | human_size }}</td>
+          <td>{{ d['analysis_count'] }}</td>
+          <td class="small text-secondary-cyber">{{ d['uploaded_at'] }}</td>
+          <td class="text-end text-nowrap">
+            <a href="{{ url_for('preview', dataset_id=d['id']) }}" class="btn btn-sm btn-outline-cyber me-1">View</a>
+            <form method="post" action="{{ url_for('admin_delete_dataset', dataset_id=d['id']) }}" class="d-inline" onsubmit="return confirm('Delete this dataset and linked analyses?');">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+              <button type="submit" class="btn btn-sm btn-outline-danger">Delete</button>
+            </form>
+          </td>
+        </tr>
+        {% else %}
+        <tr><td colspan="8" class="text-center py-3 text-muted-cyber">No datasets uploaded yet.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<!-- Recent Audit Logs -->
+<div class="cyber-card overflow-hidden">
+  <div class="p-3 border-bottom border-cyber">
+    <h2 class="h6 fw-semibold text-white mb-0"><i class="bi bi-journal-text text-cyan me-2"></i>Recent System Audit Log</h2>
+  </div>
+  <div class="table-responsive">
+    <table class="table table-cyber table-sm">
+      <thead>
+        <tr>
+          <th>Time (UTC)</th>
+          <th>User</th>
+          <th>Action</th>
+          <th>Details</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for log in stats.audit_logs %}
+        <tr>
+          <td class="small text-secondary-cyber text-nowrap">{{ log['created_at'] }}</td>
+          <td class="small text-cyan">{{ log['username'] or 'system' }}</td>
+          <td><span class="badge badge-detector">{{ log['action'] }}</span></td>
+          <td class="small">{{ log['details'] }}</td>
+        </tr>
+        {% else %}
+        <tr><td colspan="4" class="text-center py-3 text-muted-cyber">No audit events recorded yet.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

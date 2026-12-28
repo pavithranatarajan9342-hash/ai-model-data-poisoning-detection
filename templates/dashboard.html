@@ -1,0 +1,282 @@
+{% extends "base.html" %}
+{% block title %}Dashboard{% endblock %}
+{% block page_heading %}Security Dashboard{% endblock %}
+{% block page_subheading %}Real-time database statistics &amp; dataset integrity telemetry{% endblock %}
+
+{% block content %}
+<!-- KPI Cards -->
+<div class="row g-3 mb-4">
+  <div class="col-12 col-sm-6 col-xl-3">
+    <div class="cyber-card kpi-card h-100">
+      <div class="d-flex justify-content-between align-items-start">
+        <div>
+          <div class="kpi-label">Datasets Analysed</div>
+          <div class="kpi-value">{{ stats.total_analyses }}</div>
+          <div class="small text-secondary-cyber">{{ stats.total_datasets }} total uploaded</div>
+        </div>
+        <div class="kpi-icon"><i class="bi bi-database-check"></i></div>
+      </div>
+    </div>
+  </div>
+  <div class="col-12 col-sm-6 col-xl-3">
+    <div class="cyber-card kpi-card h-100">
+      <div class="d-flex justify-content-between align-items-start">
+        <div>
+          <div class="kpi-label">Records Processed</div>
+          <div class="kpi-value">{{ "{:,}".format(stats.total_records) }}</div>
+          <div class="small text-secondary-cyber">{{ "{:,}".format(stats.normal_records) }} normal records</div>
+        </div>
+        <div class="kpi-icon"><i class="bi bi-layers"></i></div>
+      </div>
+    </div>
+  </div>
+  <div class="col-12 col-sm-6 col-xl-3">
+    <div class="cyber-card kpi-card {% if stats.overall_suspicious_pct >= 15 %}risk-high{% elif stats.overall_suspicious_pct >= 5 %}risk-med{% else %}risk-low{% endif %} h-100">
+      <div class="d-flex justify-content-between align-items-start">
+        <div>
+          <div class="kpi-label">Suspicious Detected</div>
+          <div class="kpi-value">{{ "{:,}".format(stats.suspicious_records) }}</div>
+          <div class="small text-secondary-cyber">{{ stats.overall_suspicious_pct }}% overall rate</div>
+        </div>
+        <div class="kpi-icon"><i class="bi bi-exclamation-triangle"></i></div>
+      </div>
+    </div>
+  </div>
+  <div class="col-12 col-sm-6 col-xl-3">
+    <div class="cyber-card kpi-card {% if stats.integrity_status == 'High Risk' %}risk-high{% elif stats.integrity_status in ('Moderate Caution', 'Attention Needed') %}risk-med{% elif stats.integrity_status == 'Healthy' %}risk-low{% endif %} h-100">
+      <div class="d-flex justify-content-between align-items-start">
+        <div>
+          <div class="kpi-label">Integrity Status</div>
+          <div class="h4 fw-bold text-white mt-2 mb-1">{{ stats.integrity_status }}</div>
+          <div class="small text-secondary-cyber">{{ stats.total_reports }} reports exported</div>
+        </div>
+        <div class="kpi-icon"><i class="bi bi-shield-lock"></i></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Charts Row -->
+<div class="row g-3 mb-4">
+  <div class="col-12 col-lg-8">
+    <div class="cyber-card p-3 p-md-4 h-100">
+      <div class="d-flex justify-content-between align-items-center mb-3">
+        <div>
+          <h2 class="h6 fw-semibold text-white mb-0">Recent Scan Suspicious Rate Trend (%)</h2>
+          <div class="small text-muted-cyber">Comparison across recent dataset analyses stored in SQLite</div>
+        </div>
+        <a href="{{ url_for('upload') }}" class="btn btn-sm btn-outline-cyber"><i class="bi bi-upload me-1"></i>Scan CSV</a>
+      </div>
+      {% if chart_data.timeline_labels %}
+      <div class="chart-box"><canvas id="trendChart"></canvas></div>
+      {% else %}
+      <div class="text-center py-5 text-muted-cyber">
+        <i class="bi bi-bar-chart-line fs-1 d-block mb-2 text-cyan"></i>
+        No analyses yet. Upload a CSV or load a sample dataset to populate live telemetry.
+      </div>
+      {% endif %}
+    </div>
+  </div>
+
+  <div class="col-12 col-lg-4">
+    <div class="cyber-card p-3 p-md-4 h-100">
+      <h2 class="h6 fw-semibold text-white mb-1">Risk Classification Split</h2>
+      <div class="small text-muted-cyber mb-3">Distribution of analysed datasets</div>
+      {% if stats.total_analyses > 0 %}
+      <div class="chart-box"><canvas id="riskChart"></canvas></div>
+      {% else %}
+      <div class="text-center py-5 text-muted-cyber">
+        <i class="bi bi-pie-chart fs-1 d-block mb-2 text-cyan"></i>
+        Awaiting first scan
+      </div>
+      {% endif %}
+    </div>
+  </div>
+</div>
+
+<!-- Second Charts Row -->
+<div class="row g-3 mb-4">
+  <div class="col-12 col-lg-7">
+    <div class="cyber-card p-3 p-md-4 h-100">
+      <h2 class="h6 fw-semibold text-white mb-1">Detection Technique Hits</h2>
+      <div class="small text-muted-cyber mb-3">Cumulative flags raised by each detection engine module</div>
+      <div class="chart-box-sm"><canvas id="detectorChart"></canvas></div>
+    </div>
+  </div>
+  <div class="col-12 col-lg-5">
+    <div class="cyber-card p-3 p-md-4 h-100">
+      <h2 class="h6 fw-semibold text-white mb-1">Normal vs. Suspicious Records</h2>
+      <div class="small text-muted-cyber mb-3">Aggregate record integrity across processed scans</div>
+      <div class="chart-box-sm"><canvas id="ratioChart"></canvas></div>
+    </div>
+  </div>
+</div>
+
+<!-- Recent Analysis History -->
+<div class="cyber-card overflow-hidden">
+  <div class="p-3 p-md-4 d-flex justify-content-between align-items-center border-bottom border-cyber">
+    <div>
+      <h2 class="h6 fw-semibold text-white mb-0">Recent Analysis History</h2>
+      <div class="small text-muted-cyber">Click any run to inspect record-level explanations or run ML evaluation</div>
+    </div>
+    <a href="{{ url_for('reports') }}" class="btn btn-sm btn-outline-cyber"><i class="bi bi-file-earmark-text me-1"></i>All Reports</a>
+  </div>
+  <div class="table-responsive">
+    <table class="table table-cyber align-middle">
+      <thead>
+        <tr>
+          <th>#ID</th>
+          <th>Dataset</th>
+          <th>Records</th>
+          <th>Suspicious</th>
+          <th>Avg Score</th>
+          <th>Risk Level</th>
+          <th>Date (UTC)</th>
+          <th class="text-end">Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in recent_analyses %}
+        <tr>
+          <td class="text-cyan fw-semibold">#{{ row['id'] }}</td>
+          <td>
+            <div class="fw-medium text-white">{{ row['original_name'] }}</div>
+            <div class="small text-muted-cyber">Target: {{ row['target_column'] or 'None (Unsupervised)' }}</div>
+          </td>
+          <td>{{ "{:,}".format(row['total_records']) }}</td>
+          <td>
+            <span class="fw-semibold text-white">{{ row['suspicious_records'] }}</span>
+            <span class="small text-muted-cyber">({{ row['suspicious_pct'] }}%)</span>
+          </td>
+          <td>{{ row['overall_score'] }}</td>
+          <td>
+            {% set rcls = 'badge-risk-low' if row['risk_level'] == 'Low Risk' else ('badge-risk-medium' if row['risk_level'] == 'Medium Risk' else 'badge-risk-high') %}
+            <span class="badge {{ rcls }} px-2 py-1">{{ row['risk_level'] }}</span>
+          </td>
+          <td class="small text-secondary-cyber">{{ row['created_at'] }}</td>
+          <td class="text-end text-nowrap">
+            <a href="{{ url_for('results', analysis_id=row['id']) }}" class="btn btn-sm btn-outline-cyber me-1">Results</a>
+            <a href="{{ url_for('evaluation', analysis_id=row['id']) }}" class="btn btn-sm btn-outline-cyber">Eval</a>
+          </td>
+        </tr>
+        {% else %}
+        <tr>
+          <td colspan="8" class="text-center py-4 text-muted-cyber">
+            No dataset analyses recorded yet. <a href="{{ url_for('upload') }}" class="text-cyan fw-semibold">Upload your first CSV dataset</a> to begin.
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+const chartData = {{ chart_data | tojson }};
+
+if (chartData.timeline_labels.length && document.getElementById("trendChart")) {
+  new Chart(document.getElementById("trendChart"), {
+    type: "line",
+    data: {
+      labels: chartData.timeline_labels,
+      datasets: [
+        {
+          label: "Suspicious %",
+          data: chartData.timeline_pcts,
+          borderColor: "#22d3ee",
+          backgroundColor: "rgba(34, 211, 238, 0.14)",
+          fill: true,
+          tension: 0.35,
+          pointRadius: 4,
+          pointBackgroundColor: "#22d3ee"
+        },
+        {
+          label: "Avg Score (0-100)",
+          data: chartData.timeline_scores,
+          borderColor: "#3b82f6",
+          backgroundColor: "rgba(59, 130, 246, 0.08)",
+          fill: false,
+          tension: 0.35,
+          borderDash: [5, 4],
+          pointRadius: 3
+        }
+      ]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      scales: {
+        y: { beginAtZero: true, max: 100 }
+      }
+    }
+  });
+}
+
+if (document.getElementById("riskChart")) {
+  new Chart(document.getElementById("riskChart"), {
+    type: "doughnut",
+    data: {
+      labels: chartData.risk_labels,
+      datasets: [{
+        data: chartData.risk_counts,
+        backgroundColor: ["#10b981", "#f59e0b", "#ef4444"],
+        borderColor: "#0d1d38",
+        borderWidth: 3
+      }]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      cutout: "64%",
+      plugins: { legend: { position: "bottom" } }
+    }
+  });
+}
+
+if (document.getElementById("detectorChart")) {
+  new Chart(document.getElementById("detectorChart"), {
+    type: "bar",
+    data: {
+      labels: chartData.detector_labels,
+      datasets: [{
+        label: "Flagged Hits",
+        data: chartData.detector_counts,
+        backgroundColor: ["#22d3ee", "#3b82f6", "#6366f1", "#f59e0b", "#14b8a6"],
+        borderRadius: 6
+      }]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: { legend: { display: false } },
+      scales: { y: { beginAtZero: true, ticks: { precision: 0 } } }
+    }
+  });
+}
+
+if (document.getElementById("ratioChart")) {
+  const nTot = chartData.normal_total || 0;
+  const sTot = chartData.suspicious_total || 0;
+  new Chart(document.getElementById("ratioChart"), {
+    type: "doughnut",
+    data: {
+      labels: ["Normal Records", "Suspicious Records"],
+      datasets: [{
+        data: (nTot + sTot) > 0 ? [nTot, sTot] : [1, 0],
+        backgroundColor: ["#06b6d4", "#ef4444"],
+        borderColor: "#0d1d38",
+        borderWidth: 3
+      }]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      cutout: "66%",
+      plugins: { legend: { position: "bottom" } }
+    }
+  });
+}
+</script>
+{% endblock %}
